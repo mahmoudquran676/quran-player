@@ -684,12 +684,16 @@
   }
 
   /* ---------------- boot ---------------- */
+  const brandEl = document.querySelector('.brand');
+  if (brandEl) brandEl.textContent = 'قارئ PDF · الإصدار ٤';
   updateSpeakUI();
   updateNav();
 
   if ('serviceWorker' in navigator) {
     window.addEventListener('load', () => {
-      navigator.serviceWorker.register('./sw.js').catch((e) => console.warn('SW', e));
+      navigator.serviceWorker.register('./sw.js')
+        .then((reg) => { if (reg && reg.update) reg.update(); })
+        .catch((e) => console.warn('SW', e));
     });
   }
 
