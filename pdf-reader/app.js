@@ -7,6 +7,7 @@
   const textView = $('#textView');
   const modeTextBtn = $('#modeText');
   const modeImageBtn = $('#modeImage');
+  const nativeBtn = $('#nativeBtn');
   const ctx = cv.getContext('2d', { alpha: false });
   const viewer = $('#viewer');
   const emptyBox = $('#empty');
@@ -37,6 +38,8 @@
     renderTask: null,
     renderToken: 0,
     pageTexts: new Map(),
+    fileBlobUrl: null,
+    textLooksBroken: false,
     // speech
     speaking: false,
     paused: false,
@@ -87,6 +90,7 @@
     speakBtn.disabled = !has;
     modeTextBtn.disabled = !has;
     modeImageBtn.disabled = !has;
+    if (nativeBtn) nativeBtn.disabled = !has;
   }
 
   /* ---------------- rendering ---------------- */
@@ -164,6 +168,24 @@
     return ar / letters.length;
   }
 
+  // A text layer can be present and still be unusable (wrong glyph mapping):
+  // lots of one-letter tokens, stray marks, no real words.
+  function textLooksBroken(text) {
+    const tokens = String(text || '').split(/\s+/).filter(Boolean);
+    if (tokens.length < 12) return true;
+    let singles = 0, marks = 0, words = 0;
+    for (const t of tokens) {
+      if (t.length === 1) singles++;
+      if (/[\u064B-\u065F\u0670\u0640]/.test(t)) marks++;
+      if (t.length >= 2 && /[\u0600-\u06FF]/.test(t)) words++;
+    }
+    const n = tokens.length;
+    if (singles / n > 0.22) return true;
+    if (marks / n > 0.3) return true;
+    if (words / n < 0.55) return true;
+    return false;
+  }
+
   function paragraphsFromText(text) {
     const lines = String(text).split('\n').map((l) => l.trim()).filter(Boolean);
     if (!lines.length) return [];
@@ -223,11 +245,22 @@
 
   function setMode(mode) {
     S.mode = mode;
+    const hint = document.getElementById('modeHint');
+    if (hint) hint.textContent = mode === 'text' ? 'بتشوف النص' : 'بتشوف صورة الصفحة';
     modeTextBtn.classList.toggle('on', mode === 'text');
     modeImageBtn.classList.toggle('on', mode === 'image');
     zoomFitBtn.textContent = mode === 'text' ? 'حجم عادي' : 'ملء العرض';
     if (!S.pdf) return;
     return showCurrent();
+  }
+
+  if (nativeBtn) {
+    nativeBtn.addEventListener('click', () => {
+      if (!S.fileBlobUrl) { toast('افتح ملف الأول'); return; }
+      const w = window.open(S.fileBlobUrl, '_blank');
+      if (!w) toast('المتصفح منع فتح نافذة جديدة — اسمح بالنوافذ المنبثقة', true);
+      else toast('بنفتح الملف في عارض الموبايل…');
+    });
   }
 
   modeTextBtn.addEventListener('click', () => setMode('text'));
@@ -374,6 +407,11 @@
       return;
     }
     if (S.speaking) stopSpeaking();
+    try {
+      if (S.fileBlobUrl) URL.revokeObjectURL(S.fileBlobUrl);
+      S.fileBlobUrl = URL.createObjectURL(new Blob([buf], { type: 'application/pdf' }));
+      S.fileName = file.name || 'document.pdf';
+    } catch (e) { S.fileBlobUrl = null; }
     toast('بفتح الملف…');
     try {
       const doc = await pdfjsLib.getDocument({ data: new Uint8Array(buf), isEvalSupported: false }).promise;
@@ -392,15 +430,23 @@
       let firstText = '';
       try { firstText = await getPageText(1); } catch (e) { firstText = ''; }
       // Arabic documents: the text view is the reliable one, pdf.js glyph
-      // rendering mangles unshaped/ligature-heavy Arabic.
-      S.mode = arabicShare(firstText) > 0.25 ? 'text' : 'image';
+      // rendering mangles unshaped/ligature-heavy Arabic. But when the PDF's
+      // own text layer is broken (wrong glyph mapping) show the page instead.
+      S.textLooksBroken = textLooksBroken(firstText);
+      S.mode = (arabicShare(firstText) > 0.25 && !S.textLooksBroken) ? 'text' : 'image';
       modeTextBtn.classList.toggle('on', S.mode === 'text');
       modeImageBtn.classList.toggle('on', S.mode === 'image');
       zoomFitBtn.textContent = S.mode === 'text' ? 'حجم عادي' : 'ملء العرض';
+      const hint0 = document.getElementById('modeHint');
+      if (hint0) hint0.textContent = S.mode === 'text' ? 'بتشوف النص' : 'بتشوف صورة الصفحة';
       await fitToWidth();
       await showCurrent();
       updateNav();
-      toast('الملف اتفتح · ' + doc.numPages + ' صفحة');
+      if (S.textLooksBroken) {
+        toast('نص الملف ده مش سليم، فبنعرض الصفحة زي ما هي · لو مش واضحة جرّب "عارض الجهاز"');
+      } else {
+        toast('الملف اتفتح · ' + doc.numPages + ' صفحة');
+      }
     } catch (e) {
       console.warn(e);
       const msg = e && e.name === 'PasswordException'
@@ -706,6 +752,8 @@
   S.setMode = setMode;
   S.showCurrent = showCurrent;
   S.arabicShare = arabicShare;
+  S.textLooksBroken = textLooksBroken;
+  S.openNative = () => { if (nativeBtn) nativeBtn.click(); };
   S.paragraphsFromText = paragraphsFromText;
   S.chunkText = chunkText;
   S.itemsToText = itemsToText;

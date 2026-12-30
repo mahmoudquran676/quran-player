@@ -1,5 +1,5 @@
 /* قارئ PDF service worker — caches the whole app shell so it opens with no connection. */
-const CACHE = 'pdf-reader-v4';
+const CACHE = 'pdf-reader-v5';
 const ASSETS = [
   './',
   './index.html',
