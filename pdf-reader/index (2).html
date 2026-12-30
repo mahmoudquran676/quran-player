@@ -1,0 +1,167 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>قارئ PDF</title>
+<meta name="theme-color" content="#0d1117">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="manifest" href="./manifest.json">
+<link rel="icon" href="./icon-192.png" type="image/png">
+<link rel="apple-touch-icon" href="./icon-192.png">
+<style>
+  @font-face{
+    font-family:'NotoNaskhArabic';
+    src:url('./font-arabic.woff2') format('woff2');
+    font-weight:400 700; font-style:normal; font-display:swap;
+  }
+  :root{ color-scheme: dark; }
+  *{ box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+  [hidden]{ display:none !important; }
+  html,body{ margin:0; height:100%; }
+  body{
+    background:#0d1117; color:#e6edf3;
+    font-family:"Segoe UI",Tahoma,system-ui,-apple-system,"Noto Naskh Arabic","Noto Sans Arabic",sans-serif;
+    display:flex; flex-direction:column; height:100dvh; overflow:hidden;
+  }
+  header#bar{
+    display:flex; align-items:center; gap:10px;
+    padding:10px 12px; padding-top:calc(10px + env(safe-area-inset-top));
+    background:#111823; border-bottom:1px solid #21262d; flex:0 0 auto;
+  }
+  .brand{ font-weight:700; font-size:19px; flex:1; letter-spacing:.2px; }
+  button{
+    font-family:inherit; font-size:17px; min-height:52px; min-width:52px; padding:0 14px;
+    border-radius:14px; border:1px solid #30363d; background:#1a2130; color:#e6edf3;
+    display:inline-flex; align-items:center; justify-content:center; gap:6px;
+    cursor:pointer; touch-action:manipulation; user-select:none;
+  }
+  button:active{ background:#243044; transform:scale(.98); }
+  button:disabled{ opacity:.35; }
+  button.primary{ background:#1f6feb; border-color:#2f81f7; color:#fff; font-weight:600; }
+  button.on{ background:#1f6feb; border-color:#2f81f7; }
+  #viewer{
+    flex:1 1 auto; overflow:auto; padding:10px; position:relative;
+    display:flex; align-items:flex-start; justify-content:center;
+    -webkit-overflow-scrolling:touch; overscroll-behavior:contain;
+    background:#0d1117;
+  }
+  #textView{
+    display:none; width:100%; max-width:780px; padding:14px 18px 26px;
+    color:#e6edf3; font-family:'NotoNaskhArabic',"Noto Naskh Arabic",serif;
+    font-size:23px; line-height:2.05; text-align:right; direction:rtl;
+    overflow-wrap:break-word;
+  }
+  #textView.show{ display:block; }
+  #textView p{ margin:0 0 14px; }
+  #textView p:last-child{ margin-bottom:0; }
+  .seg{ min-height:48px; font-size:16px; padding:0 16px; }
+  .seg.on{ background:#1f6feb; border-color:#2f81f7; color:#fff; font-weight:600; }
+  #cv{ display:none; background:#fff; border-radius:8px; box-shadow:0 8px 28px rgba(0,0,0,.55); max-width:none; }
+  #cv.show{ display:block; }
+  #empty{
+    position:absolute; inset:0; display:flex; flex-direction:column; align-items:center;
+    justify-content:center; gap:18px; padding:24px; text-align:center;
+  }
+  #empty h2{ margin:0; font-size:20px; font-weight:600; color:#c9d1d9; }
+  #empty p{ margin:0; font-size:15px; line-height:1.7; color:#8b949e; max-width:340px; }
+  #empty .big{ min-height:64px; font-size:20px; padding:0 26px; border-radius:18px; }
+  #tools{
+    flex:0 0 auto; background:#111823; border-top:1px solid #21262d;
+    padding:8px 10px calc(8px + env(safe-area-inset-bottom));
+    display:flex; flex-direction:column; gap:8px;
+  }
+  .row{ display:flex; align-items:center; gap:8px; justify-content:center; }
+  .row > *{ flex:0 0 auto; }
+  .pager{ display:flex; align-items:center; gap:6px; font-size:16px; color:#8b949e; }
+  input[type=number]{
+    width:76px; min-height:52px; text-align:center; font-size:18px; font-weight:600;
+    border-radius:12px; border:1px solid #30363d; background:#0d1117; color:#e6edf3;
+    font-family:inherit; padding:0 4px; -moz-appearance:textfield;
+  }
+  input[type=number]::-webkit-outer-spin-button,
+  input[type=number]::-webkit-inner-spin-button{ -webkit-appearance:none; margin:0; }
+  select{
+    min-height:52px; font-size:17px; border-radius:12px; border:1px solid #30363d;
+    background:#0d1117; color:#e6edf3; font-family:inherit; padding:0 10px;
+  }
+  label{ font-size:15px; color:#8b949e; display:flex; align-items:center; gap:6px; }
+  #zoomLabel{ font-size:15px; color:#8b949e; min-width:52px; text-align:center; }
+  #toast{
+    position:fixed; left:50%; transform:translateX(-50%);
+    bottom:calc(16px + env(safe-area-inset-bottom)); z-index:50;
+    background:#1f6feb; color:#fff; padding:12px 18px; border-radius:14px;
+    font-size:16px; max-width:88vw; text-align:center; box-shadow:0 8px 24px rgba(0,0,0,.5);
+    opacity:0; pointer-events:none; transition:opacity .2s ease;
+  }
+  #toast.show{ opacity:1; }
+  #toast.warn{ background:#8b2c2c; }
+  @media (max-width:380px){
+    button{ font-size:15px; padding:0 10px; }
+    .brand{ font-size:17px; }
+  }
+</style>
+</head>
+<body>
+  <header id="bar">
+    <div class="brand">قارئ PDF</div>
+    <button id="openBtn" type="button">📂 افتح ملف</button>
+  </header>
+
+  <main id="viewer">
+    <canvas id="cv"></canvas>
+    <div id="textView" dir="rtl"></div>
+    <div id="empty">
+      <h2>افتح ملف PDF من الموبايل</h2>
+      <p>الملف بيفضل على تليفونك. مفيش حاجة بتترفع على النت، وكل حاجة بتشتغل من غير نت.</p>
+      <button id="emptyBtn" class="primary big" type="button">📂 اختار ملف PDF</button>
+    </div>
+  </main>
+
+  <footer id="tools">
+    <div class="row">
+      <button id="prevBtn" type="button" disabled>السابق</button>
+      <div class="pager">
+        <input id="pageInput" type="number" min="1" value="1" inputmode="numeric" aria-label="رقم الصفحة" disabled>
+        <span id="pageTotal">/ —</span>
+      </div>
+      <button id="nextBtn" type="button" disabled>التالي</button>
+    </div>
+    <div class="row">
+      <span id="modeHint" style="font-size:13px;color:#8b949e">بتشوف النص</span>
+      <button id="modeText" class="seg on" type="button" disabled>نص</button>
+      <button id="modeImage" class="seg" type="button" disabled>صورة الصفحة</button>
+      <button id="nativeBtn" class="primary seg" type="button" disabled>📱 افتح في عارض الجهاز</button>
+      <button id="downloadBtn" class="seg" type="button" disabled>⬇️ نزّل الملف</button>
+    </div>
+    <div class="row">
+      <button id="zoomOut" type="button" disabled aria-label="تصغير">−</button>
+      <button id="zoomFit" type="button" disabled>ملء العرض</button>
+      <button id="zoomIn" type="button" disabled aria-label="تكبير">+</button>
+      <span id="zoomLabel">100%</span>
+    </div>
+    <div class="row">
+      <button id="speakBtn" type="button" disabled>🔊 اسمع</button>
+      <button id="stopBtn" type="button" hidden>⏹ إيقاف</button>
+      <label>السرعة
+        <select id="rateSel" aria-label="سرعة القراءة">
+          <option value="0.6">بطيء</option>
+          <option value="0.8">هادي</option>
+          <option value="1" selected>عادي</option>
+          <option value="1.2">أسرع</option>
+          <option value="1.5">سريع</option>
+          <option value="1.8">أسرع خالص</option>
+        </select>
+      </label>
+    </div>
+  </footer>
+
+  <input id="fileInput" type="file" accept="application/pdf,application/x-pdf,.pdf" hidden>
+  <div id="toast" role="status" aria-live="polite"></div>
+
+  <script src="./pdf.min.js"></script>
+  <script src="./app.js"></script>
+</body>
+</html>
